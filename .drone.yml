@@ -76,6 +76,10 @@ steps:
     pull: always
     image: code2io/ci-deploy:${deploy_plugin_ver}
     environment:
+      AWS_ACCESS_KEY_ID:
+        from_secret: AWS_ACCESS_KEY_ID
+      AWS_SECRET_ACCESS_KEY:
+        from_secret: AWS_SECRET_ACCESS_KEY
       CONTAINER_NAME: ${DRONE_REPO_NAME}
       REVISION: ${DRONE_COMMIT_SHA}
       AZURE_CLIENT_ID:
