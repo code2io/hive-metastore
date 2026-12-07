@@ -93,6 +93,54 @@ class SecretStoreBucketSettingsTest
     }
 
     @Test
+    void followsAPointerToTheConnectionCredential()
+            throws IOException
+    {
+        register("customer-b", """
+                {"projectId": "Prj1", "connectionId": "c-1"}""");
+        answers.put("/secret/secret.apps.Prj1?path=/connections/c-1", """
+                {"type": "EXTERNAL_STORAGE", "credentialSchemaType": "external_storage_credential_schema",
+                 "credential": {"accessKey": "AK2", "secretKey": "SK2", "region": "us-east-2", "bucket": "customer-b", "folder": "peaka"}}""");
+
+        BucketSettings settings = store().get("customer-b").orElseThrow();
+
+        assertEquals("AK2", settings.accessKey());
+        assertEquals("SK2", settings.secretKey());
+        assertEquals("us-east-2", settings.region());
+        assertTrue(settings.pathStyleAccess());
+    }
+
+    @Test
+    void aPointerKeepsAnExplicitPathStyle()
+            throws IOException
+    {
+        register("customer-b", """
+                {"projectId": "Prj1", "connectionId": "c-1"}""");
+        answers.put("/secret/secret.apps.Prj1?path=/connections/c-1", """
+                {"credential": {"accessKey": "AK2", "secretKey": "SK2", "pathStyleAccess": false}}""");
+
+        assertFalse(store().get("customer-b").orElseThrow().pathStyleAccess());
+    }
+
+    @Test
+    void aPointerToAMissingConnectionIsAnError()
+    {
+        register("customer-b", """
+                {"projectId": "Prj1", "connectionId": "gone"}""");
+
+        assertThrows(IOException.class, () -> store().get("customer-b"));
+    }
+
+    @Test
+    void aHalfPointerIsAnError()
+    {
+        register("customer-b", """
+                {"connectionId": "c-1"}""");
+
+        assertThrows(IOException.class, () -> store().get("customer-b"));
+    }
+
+    @Test
     void anUnknownBucketIsEmptyNotAnError()
             throws IOException
     {

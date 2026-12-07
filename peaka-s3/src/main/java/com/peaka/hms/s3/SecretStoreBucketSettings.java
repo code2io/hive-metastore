@@ -25,6 +25,12 @@ import static java.util.Objects.requireNonNull;
  * Bucket settings kept in Peaka's secret store, one entry per bucket under
  * {@code <key>} at path {@code /buckets/<bucket>}:
  * <pre>{"accessKey": "...", "secretKey": "...", "endpoint": "...", "region": "...", "pathStyleAccess": false}</pre>
+ * or, for a bucket that belongs to a project's External Storage, a pointer to the connection
+ * that holds the keys:
+ * <pre>{"projectId": "...", "connectionId": "..."}</pre>
+ * The pointer is followed to key {@code secret.apps.<projectId>} at path
+ * {@code /connections/<connectionId>}, and the keys are read from its {@code credential}, so a
+ * key the customer changes in Studio reaches the metastore without a second copy.
  * <p>
  * Answers are kept for {@code ttl}, so a rotated key is picked up within that time without a
  * restart. When the store cannot be reached after that, the last answer keeps serving until
@@ -89,7 +95,51 @@ public final class SecretStoreBucketSettings
     private Optional<BucketSettings> fetch(String bucket)
             throws IOException
     {
-        URI uri = storeUrl.resolve("/secret/" + URLEncoder.encode(key, UTF_8) + "?path=" + URLEncoder.encode("/buckets/" + bucket, UTF_8));
+        Optional<JsonNode> entry = read(key, "/buckets/" + bucket, bucket);
+        if (entry.isEmpty()) {
+            return Optional.empty();
+        }
+        JsonNode node = entry.get();
+        String projectId = text(node, "projectId");
+        String connectionId = text(node, "connectionId");
+        if (projectId != null || connectionId != null) {
+            if (projectId == null || connectionId == null) {
+                throw new IOException("Bucket " + bucket + " points to a connection without both projectId and connectionId");
+            }
+            JsonNode connection = read("secret.apps." + projectId, "/connections/" + connectionId, bucket)
+                    .orElseThrow(() -> new IOException("Bucket " + bucket + " points to connection " + connectionId + " of project " + projectId + ", which the secret store does not have"));
+            JsonNode credential = connection.get("credential");
+            if (credential == null || !credential.isObject()) {
+                throw new IOException("Connection " + connectionId + " of bucket " + bucket + " has no credential");
+            }
+            // an External Storage uses path-style addressing unless it says otherwise, as Trino does
+            return Optional.of(settings(bucket, credential, true));
+        }
+        return Optional.of(settings(bucket, node, false));
+    }
+
+    private static BucketSettings settings(String bucket, JsonNode node, boolean pathStyleByDefault)
+            throws IOException
+    {
+        String accessKey = text(node, "accessKey");
+        String secretKey = text(node, "secretKey");
+        if (accessKey == null || secretKey == null) {
+            throw new IOException("Settings of bucket " + bucket + " have no accessKey or secretKey");
+        }
+        JsonNode pathStyle = node.get("pathStyleAccess");
+        return new BucketSettings(
+                accessKey,
+                secretKey,
+                text(node, "sessionToken"),
+                text(node, "endpoint"),
+                text(node, "region"),
+                pathStyle == null || pathStyle.isNull() ? pathStyleByDefault : pathStyle.asBoolean(pathStyleByDefault));
+    }
+
+    private Optional<JsonNode> read(String secretKey, String path, String bucket)
+            throws IOException
+    {
+        URI uri = storeUrl.resolve("/secret/" + URLEncoder.encode(secretKey, UTF_8) + "?path=" + URLEncoder.encode(path, UTF_8));
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(requestTimeout).GET().build();
         HttpResponse<String> response;
         try {
@@ -114,18 +164,7 @@ public final class SecretStoreBucketSettings
         if (!node.isObject()) {
             throw new IOException("Settings of bucket " + bucket + " are not an object");
         }
-        String accessKey = text(node, "accessKey");
-        String secretKey = text(node, "secretKey");
-        if (accessKey == null || secretKey == null) {
-            throw new IOException("Settings of bucket " + bucket + " have no accessKey or secretKey");
-        }
-        return Optional.of(new BucketSettings(
-                accessKey,
-                secretKey,
-                text(node, "sessionToken"),
-                text(node, "endpoint"),
-                text(node, "region"),
-                node.path("pathStyleAccess").asBoolean(false)));
+        return Optional.of(node);
     }
 
     private static String text(JsonNode node, String field)
