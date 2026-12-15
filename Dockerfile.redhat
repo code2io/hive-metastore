@@ -30,6 +30,7 @@ RUN curl -L https://dev.mysql.com/get/Downloads/Connector-J/mysql-connector-java
 COPY scripts/fix-jars.sh /tmp/fix-jars.sh
 RUN sh /tmp/fix-jars.sh && rm /tmp/fix-jars.sh
 
+COPY conf/metastore-log4j2.properties /opt/hive/conf/metastore-log4j2.properties
 COPY scripts/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
