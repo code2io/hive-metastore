@@ -72,32 +72,6 @@ steps:
       - security-scan
       - set-version
 
-  - name: deploy
-    pull: always
-    image: code2io/ci-deploy:${deploy_plugin_ver}
-    environment:
-      AWS_ACCESS_KEY_ID:
-        from_secret: AWS_ACCESS_KEY_ID
-      AWS_SECRET_ACCESS_KEY:
-        from_secret: AWS_SECRET_ACCESS_KEY
-      CONTAINER_NAME: ${DRONE_REPO_NAME}
-      REVISION: ${DRONE_COMMIT_SHA}
-      AZURE_CLIENT_ID:
-        from_secret: AZURE_CLIENT_ID
-      AZURE_CLIENT_SECRET:
-        from_secret: AZURE_CLIENT_SECRET
-      AZURE_TENANT_ID:
-        from_secret: AZURE_TENANT_ID
-      AZURE_RESOURCE_GROUP:
-        from_secret: AZURE_RESOURCE_GROUP
-    volumes:
-      - name: artifacts
-        path: /artifacts
-      - name: gcp-auth
-        path: /gcp
-    depends_on:
-      - image-build-push
-
   - name: smoke-tests
     pull: always
     image: code2io/ci-utils:${utils_plugin_ver}
@@ -118,7 +92,7 @@ steps:
       - name: artifacts
         path: /artifacts
     depends_on:
-      - deploy
+      - image-build-push
 
   - name: notify-success
     pull: always
@@ -164,11 +138,6 @@ volumes:
   - name: gcp-ar-auth-secret
     config_map:
       name: gcp-artifact-registry-auth
-      default_mode: 420     # same as 644 in octal, or u+w,a+r
-      optional: false
-  - name: gcp-auth
-    config_map:
-      name: gcp-auth
       default_mode: 420     # same as 644 in octal, or u+w,a+r
       optional: false
   - name: cache
